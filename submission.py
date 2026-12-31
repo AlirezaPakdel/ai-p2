@@ -4,7 +4,7 @@ Keep the public function names and signatures. See support/API.md for the
 complete contract. Leave the instance and other input data unchanged.
 """
 from __future__ import annotations
-
+from collections import deque
 
 def build_domains(instance):
     domains = {}
@@ -463,11 +463,48 @@ def solve(instance, method, config=None):
 
 
 def ac3(instance, domains):
-    """Bonus: Return arc-consistent domains or None if a domain becomes empty."""
-    # TODO (optional): Implement AC-3.
-    raise NotImplementedError('تابع ac3 را در submission.py تکمیل کنید.')
+    new_domains = {
+        exam_id: [value[:] for value in values]
+        for exam_id, values in domains.items()
+    }
 
+    exam_ids = [exam["id"] for exam in instance["exams"]]
+    for exam_id in exam_ids:
+        if not new_domains[exam_id]:
+            return None
 
+    queue = deque()
+    for exam_a in exam_ids:
+        for exam_b in exam_ids:
+            if exam_a != exam_b:
+                queue.append((exam_a, exam_b))
+
+    while queue:
+        exam_a, exam_b = queue.popleft()
+        remaining_values = []
+        for value_a in new_domains[exam_a]:
+            supported = False
+            for value_b in new_domains[exam_b]:
+                if not pair_conflicts(
+                    instance,
+                    exam_a, value_a,
+                    exam_b, value_b
+                ):
+                    supported = True
+                    break
+
+            if supported:
+                remaining_values.append(value_a[:])
+
+        if len(remaining_values) < len(new_domains[exam_a]):
+            new_domains[exam_a] = remaining_values
+            if not remaining_values:
+                return None
+            for exam_c in exam_ids:
+                if exam_c != exam_a and exam_c != exam_b:
+                    queue.append((exam_c, exam_a))
+
+    return new_domains
 def repair_sequence(instance, closure_batches, config=None):
     """Repair the initial closure and then each additional batch in order.
 
