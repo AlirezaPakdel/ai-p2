@@ -7,10 +7,68 @@ from __future__ import annotations
 
 
 def build_domains(instance):
-    """Return each exam's domain in the required format and order."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع build_domains را در submission.py تکمیل کنید.')
+    domains = {}
+    instructors_by_id = {}
 
+    for instructor in instance["instructors"]:
+        instructors_by_id[instructor["id"]] = instructor
+
+    closed_slots_by_room = {}
+
+    for room in instance["rooms"]:
+        closed_slots_by_room[room["id"]] = set()
+
+    for closure in instance["closures"]:
+        room_id = closure["room_id"]
+        for slot in closure["slots"]:
+            closed_slots_by_room[room_id].add(slot)
+
+    num_slots = instance["num_slots"]
+
+    for exam in instance["exams"]:
+        exam_id = exam["id"]
+        domains[exam_id] = []
+        instructor = instructors_by_id[exam["instructor"]]
+        for start_slot in range(1, num_slots + 1):
+            last_slot = start_slot + exam["duration"] - 1
+            if last_slot > num_slots:
+                continue
+            occupied_slots = []
+            for slot in range(start_slot, last_slot + 1):
+                occupied_slots.append(slot)
+            valid_time = True
+            for slot in occupied_slots:
+                if slot not in exam["allowed_slots"]:
+                    valid_time = False
+                    break
+                if slot not in instructor["available_slots"]:
+                    valid_time = False
+                    break
+            if not valid_time:
+                continue
+            for room in instance["rooms"]:
+                if room["capacity"] < exam["students"]:
+                    continue
+                has_features = True
+                for feature in exam["required_features"]:
+                    if feature not in room["features"]:
+                        has_features = False
+                        break
+                if not has_features:
+                    continue
+                room_available = True
+                room_id = room["id"]
+                for slot in occupied_slots:
+                    if slot not in room["available_slots"]:
+                        room_available = False
+                        break
+                    if slot in closed_slots_by_room[room_id]:
+                        room_available = False
+                        break
+                if room_available:
+                    domains[exam_id].append([start_slot, room_id])
+
+    return domains
 
 def pair_conflicts(instance, a, va, b, vb):
     """Return every violated pair rule in the order defined by the contract."""
