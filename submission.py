@@ -374,10 +374,6 @@ def solve(instance, method, config=None):
                 if not compatible:
                     continue
 
-                if stats["nodes"] >= max_nodes:
-                    stopped = True
-                    return None
-
                 assignment[exam_id] = value[:]
 
                 if trace_enabled:
@@ -416,10 +412,13 @@ def solve(instance, method, config=None):
                         })
 
                 if next_domains is not None:
-                    result = backtrack(next_domains)
-                    if result is not None:
-                        return result
-
+                    if stats["nodes"] >= max_nodes:
+                        stopped = True
+                    else:
+                        result = backtrack(next_domains)
+                        if result is not None:
+                            return result
+                        
                 del assignment[exam_id]
 
                 if trace_enabled:
