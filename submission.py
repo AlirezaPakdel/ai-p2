@@ -215,10 +215,35 @@ def select_mrv(instance, assignment, domains):
 
 
 def forward_check(instance, assignment, domains, assigned_exam):
-    """Return pruned domains, or None if a domain is empty."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع forward_check را در submission.py تکمیل کنید.')
+    new_domains = {
+        exam_id: [value[:] for value in values]
+        for exam_id, values in domains.items()
+    }
 
+    assigned_value = assignment[assigned_exam]
+    new_domains[assigned_exam] = [assigned_value[:]]
+
+    for exam in instance["exams"]:
+        exam_id = exam["id"]
+        if exam_id in assignment:
+            continue
+        remaining_values = []
+
+        for value in domains[exam_id]:
+            conflicts = pair_conflicts(
+                instance,
+                assigned_exam, assigned_value,
+                exam_id, value
+            )
+
+            if not conflicts:
+                remaining_values.append(value[:])
+        new_domains[exam_id] = remaining_values
+
+        if not remaining_values:
+            return None
+        
+    return new_domains
 
 def hill_step(instance, state):
     """Return the best strictly improving neighbor, or None if there is none."""
