@@ -8,7 +8,7 @@ from __future__ import annotations
 
 def build_domains(instance):
     domains = {}
-    
+
     instructors_by_id = {}
     for instructor in instance["instructors"]:
         instructors_by_id[instructor["id"]] = instructor
@@ -124,9 +124,56 @@ def pair_conflicts(instance, a, va, b, vb):
 
 
 def evaluate(instance, assignment):
-    """Return hard_violations, changed_exams, and cost for a complete assignment."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع evaluate را در submission.py تکمیل کنید.')
+    exams = instance["exams"]
+    exam_ids = [exam["id"] for exam in exams]
+
+    if not isinstance(assignment, dict):
+        raise ValueError("Assignment must be a dictionary.")
+
+    if set(assignment.keys()) != set(exam_ids):
+        raise ValueError("Assignment must contain all exams.")
+
+    domains = build_domains(instance)
+
+    for exam_id in exam_ids:
+        value = assignment[exam_id]
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("Invalid assignment value.")
+        start_slot, room_id = value
+        if isinstance(start_slot, bool) or not isinstance(start_slot, int):
+            raise ValueError("Start slot must be an integer.")
+        if not isinstance(room_id, str):
+            raise ValueError("Room ID must be a string.")
+        if value not in domains[exam_id]:
+            raise ValueError("Assignment value is not in the domain.")
+
+    hard_violations = 0
+    for i in range(len(exams)):
+        for j in range(i + 1, len(exams)):
+            exam_a = exams[i]["id"]
+            exam_b = exams[j]["id"]
+
+            conflicts = pair_conflicts(
+                instance,
+                exam_a, assignment[exam_a],
+                exam_b, assignment[exam_b]
+            )
+
+            hard_violations += len(conflicts)
+
+    changed_exams = 0
+    for exam_id in exam_ids:
+        if assignment[exam_id] != instance["original_schedule"][exam_id]:
+            changed_exams += 1
+
+    n = len(exams)
+    cost = (n + 1) * hard_violations + changed_exams
+
+    return {
+        "hard_violations": hard_violations,
+        "changed_exams": changed_exams,
+        "cost": cost
+    }
 
 
 def evaluate_move(instance, state, exam, new_value, current_metrics):
