@@ -186,9 +186,32 @@ def evaluate_move(instance, state, exam, new_value, current_metrics):
 
 
 def select_mrv(instance, assignment, domains):
-    """Return the next exam ID, or None when all exams are assigned."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع select_mrv را در submission.py تکمیل کنید.')
+    selected_exam = None
+    min_values = None
+
+    for exam in instance["exams"]:
+        exam_id = exam["id"]
+        if exam_id in assignment:
+            continue
+
+        compatible_count = 0
+        for value in domains[exam_id]:
+            compatible = True
+            for other_id, other_value in assignment.items():
+                if pair_conflicts(
+                    instance,
+                    exam_id, value,
+                    other_id, other_value
+                ):
+                    compatible = False
+                    break
+            if compatible:
+                compatible_count += 1
+        if min_values is None or compatible_count < min_values:
+            min_values = compatible_count
+            selected_exam = exam_id
+
+    return selected_exam
 
 
 def forward_check(instance, assignment, domains, assigned_exam):
