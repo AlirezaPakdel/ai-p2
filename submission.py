@@ -8,13 +8,12 @@ from __future__ import annotations
 
 def build_domains(instance):
     domains = {}
+    
     instructors_by_id = {}
-
     for instructor in instance["instructors"]:
         instructors_by_id[instructor["id"]] = instructor
 
     closed_slots_by_room = {}
-
     for room in instance["rooms"]:
         closed_slots_by_room[room["id"]] = set()
 
@@ -71,9 +70,57 @@ def build_domains(instance):
     return domains
 
 def pair_conflicts(instance, a, va, b, vb):
-    """Return every violated pair rule in the order defined by the contract."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع pair_conflicts را در submission.py تکمیل کنید.')
+    conflicts = []
+
+    exams_by_id = {
+        exam["id"]: exam
+        for exam in instance["exams"]
+    }
+
+    exam_a = exams_by_id[a]
+    exam_b = exams_by_id[b]
+    ta, room_a = va
+    tb, room_b = vb
+
+    da = exam_a["duration"]
+    db = exam_b["duration"]
+
+    overlap = max(ta, tb) < min(ta + da, tb + db)
+
+    if overlap:
+        if room_a == room_b:
+            conflicts.append("room")
+        if exam_a["instructor"] == exam_b["instructor"]:
+            conflicts.append("instructor")
+        if set(exam_a["groups"]) & set(exam_b["groups"]):
+            conflicts.append("students")
+
+    for rule in instance["min_gaps"]:
+        if ((rule["a"] == a and rule["b"] == b) or
+                (rule["a"] == b and rule["b"] == a)):
+            gap = rule["free_slots"]
+            enough_gap = (
+                ta + da + gap <= tb or
+                tb + db + gap <= ta
+            )
+            if not enough_gap:
+                conflicts.append("gap")
+
+    for rule in instance["precedence"]:
+        before = rule["before"]
+        after = rule["after"]
+        gap = rule["free_slots"]
+        if before == a and after == b:
+            before_end = ta + da
+            after_start = tb
+        elif before == b and after == a:
+            before_end = tb + db
+            after_start = ta
+        else:
+            continue
+        if before_end + gap > after_start:
+            conflicts.append(f"precedence:{before}>{after}")
+    return conflicts
 
 
 def evaluate(instance, assignment):
