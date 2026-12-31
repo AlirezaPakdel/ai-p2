@@ -216,13 +216,153 @@ def accept_move(delta, temperature, u):
 
 
 def solve(instance, method, config=None):
-    """Run one of the methods defined in support/API.md.
+    if config is None:
+        config = {}
 
-    Required: bt, bt_mrv, bt_fc, bt_mrv_fc, hill_climbing, simulated_annealing.
-    Bonus: bt_mrv_fc_ac3. See the API for budgets, result fields, and trace events.
-    """
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع solve را در submission.py تکمیل کنید.')
+    max_nodes = config.get("max_nodes", 100000)
+    trace_enabled = config.get("trace", False)
+
+    if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or max_nodes <= 0:
+        raise ValueError("max_nodes must be a positive integer.")
+
+    exams = instance["exams"]
+    exam_ids = [exam["id"] for exam in exams]
+
+    domains = build_domains(instance)
+
+    assignment = {}
+    trace = []
+
+    stats = {
+        "nodes": 0,
+        "backtracks": 0,
+        "constraint_checks": 0,
+        "pruned_values": 0,
+        "objective_evaluations": 0,
+        "accepted_moves": 0,
+        "accepted_worse": 0,
+        "iterations": 0,
+        "ac3_pruned_values": 0
+    }
+
+    for exam_id in exam_ids:
+        if not domains[exam_id]:
+            return {
+                "status": "UNSAT",
+                "assignment": None,
+                "reason": "empty_domain",
+                "metrics": None,
+                "stats": stats,
+                "trace": trace
+            }
+
+    stopped = False
+
+    def backtrack():
+        nonlocal stopped
+        stats["nodes"] += 1
+
+        if len(assignment) == len(exam_ids):
+            return {
+                exam_id: value[:]
+                for exam_id, value in assignment.items()
+            }
+
+        exam_id = None
+
+        for exam in exams:
+            if exam["id"] not in assignment:
+                exam_id = exam["id"]
+                break
+
+        if trace_enabled:
+            trace.append({
+                "event": "select",
+                "assignment": {
+                    key: value[:]
+                    for key, value in assignment.items()
+                },
+                "domains": {
+                    key: [value[:] for value in values]
+                    for key, values in domains.items()
+                },
+                "exam": exam_id
+            })
+
+        for value in domains[exam_id]:
+            compatible = True
+            for other_id, other_value in assignment.items():
+                stats["constraint_checks"] += 1
+                if pair_conflicts(
+                    instance,
+                    exam_id, value,
+                    other_id, other_value
+                ):
+                    compatible = False
+                    break
+
+            if not compatible:
+                continue
+
+            if stats["nodes"] >= max_nodes:
+                stopped = True
+                return None
+
+            assignment[exam_id] = value[:]
+
+            if trace_enabled:
+                trace.append({
+                    "event": "assign",
+                    "exam": exam_id,
+                    "value": value[:]
+                })
+
+            result = backtrack()
+
+            if result is not None:
+                return result
+
+            del assignment[exam_id]
+
+            if trace_enabled:
+                trace.append({
+                    "event": "undo",
+                    "exam": exam_id
+                })
+
+            if stopped:
+                return None
+
+        stats["backtracks"] += 1
+        return None
+
+    result = backtrack()
+
+    if result is not None:
+        return {
+            "status": "SOLVED",
+            "assignment": result,
+            "reason": "feasible",
+            "metrics": evaluate(instance, result),
+            "stats": stats,
+            "trace": trace
+        }
+
+    if stopped:
+        status = "STOPPED"
+        reason = "node_budget"
+    else:
+        status = "UNSAT"
+        reason = "exhausted"
+
+    return {
+        "status": status,
+        "assignment": None,
+        "reason": reason,
+        "metrics": None,
+        "stats": stats,
+        "trace": trace
+    }
 
 
 def ac3(instance, domains):
