@@ -307,7 +307,7 @@ def solve(instance, method, config=None):
 
         stopped = False
 
-        def backtrack():
+        def backtrack(domains):
             nonlocal stopped
             stats["nodes"] += 1
 
@@ -324,7 +324,7 @@ def solve(instance, method, config=None):
                     if exam["id"] not in assignment:
                         exam_id = exam["id"]
                         break
-            elif method == "bt_mrv":
+            elif method == "bt_mrv" or method == "bt_mrv_fc":
                 exam_id = select_mrv(instance,assignment,domains)
 
             if trace_enabled:
@@ -369,10 +369,25 @@ def solve(instance, method, config=None):
                         "value": value[:]
                     })
 
-                result = backtrack()
+                next_domains = domains
 
-                if result is not None:
-                    return result
+                if method in ("bt_fc", "bt_mrv_fc"):
+                    next_domains = forward_check(
+                        instance, assignment, domains, exam_id
+                    )
+
+                if next_domains is not None:
+                    result = backtrack(next_domains)
+                    if result is not None:
+                        return result
+
+                del assignment[exam_id]
+
+                if trace_enabled:
+                    trace.append({
+                        "event": "undo",
+                        "exam": exam_id
+                    })
 
                 del assignment[exam_id]
 
@@ -388,7 +403,7 @@ def solve(instance, method, config=None):
             stats["backtracks"] += 1
             return None
 
-        result = backtrack()
+        result = backtrack(domains)
 
         if result is not None:
             return {
