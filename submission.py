@@ -184,10 +184,10 @@ def evaluate_move(instance, state, exam, new_value, current_metrics):
     # TODO: Implement this function.
     raise NotImplementedError('تابع evaluate_move را در submission.py تکمیل کنید.')
 
-
-def select_mrv(instance, assignment, domains):
+def _select_mrv_counted(instance, assignment, domains):
     selected_exam = None
     min_values = None
+    constraint_checks = 0
 
     for exam in instance["exams"]:
         exam_id = exam["id"]
@@ -198,6 +198,7 @@ def select_mrv(instance, assignment, domains):
         for value in domains[exam_id]:
             compatible = True
             for other_id, other_value in assignment.items():
+                constraint_checks += 1
                 if pair_conflicts(
                     instance,
                     exam_id, value,
@@ -211,6 +212,10 @@ def select_mrv(instance, assignment, domains):
             min_values = compatible_count
             selected_exam = exam_id
 
+    return selected_exam, constraint_checks
+
+def select_mrv(instance, assignment, domains):
+    selected_exam, _ = _select_mrv_counted(instance, assignment, domains)
     return selected_exam
 
 
@@ -319,13 +324,14 @@ def solve(instance, method, config=None):
 
             exam_id = None
 
-            if method == 'bt':
+            if method in ("bt","bt_fc"):
                 for exam in exams:
                     if exam["id"] not in assignment:
                         exam_id = exam["id"]
                         break
             elif method == "bt_mrv" or method == "bt_mrv_fc":
-                exam_id = select_mrv(instance,assignment,domains)
+                exam_id, checks = _select_mrv_counted(instance, assignment, domains)
+                stats["constraint_checks"] += checks
 
             if trace_enabled:
                 trace.append({
@@ -380,14 +386,6 @@ def solve(instance, method, config=None):
                     result = backtrack(next_domains)
                     if result is not None:
                         return result
-
-                del assignment[exam_id]
-
-                if trace_enabled:
-                    trace.append({
-                        "event": "undo",
-                        "exam": exam_id
-                    })
 
                 del assignment[exam_id]
 
