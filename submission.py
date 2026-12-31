@@ -218,8 +218,7 @@ def select_mrv(instance, assignment, domains):
     selected_exam, _ = _select_mrv_counted(instance, assignment, domains)
     return selected_exam
 
-
-def forward_check(instance, assignment, domains, assigned_exam):
+def _forward_check_counted(instance, assignment, domains, assigned_exam):
     new_domains = {
         exam_id: [value[:] for value in values]
         for exam_id, values in domains.items()
@@ -228,6 +227,9 @@ def forward_check(instance, assignment, domains, assigned_exam):
     assigned_value = assignment[assigned_exam]
     new_domains[assigned_exam] = [assigned_value[:]]
 
+    constraint_checks = 0
+    pruned_values = 0
+
     for exam in instance["exams"]:
         exam_id = exam["id"]
         if exam_id in assignment:
@@ -235,6 +237,7 @@ def forward_check(instance, assignment, domains, assigned_exam):
         remaining_values = []
 
         for value in domains[exam_id]:
+            constraint_checks += 1
             conflicts = pair_conflicts(
                 instance,
                 assigned_exam, assigned_value,
@@ -243,11 +246,20 @@ def forward_check(instance, assignment, domains, assigned_exam):
 
             if not conflicts:
                 remaining_values.append(value[:])
+            else:
+                pruned_values += 1
+
         new_domains[exam_id] = remaining_values
 
         if not remaining_values:
-            return None
-        
+            return None, constraint_checks, pruned_values
+
+    return new_domains, constraint_checks, pruned_values
+
+def forward_check(instance, assignment, domains, assigned_exam):
+    new_domains, _, _ = _forward_check_counted(
+        instance, assignment, domains, assigned_exam
+    )
     return new_domains
 
 def hill_step(instance, state):
@@ -378,9 +390,30 @@ def solve(instance, method, config=None):
                 next_domains = domains
 
                 if method in ("bt_fc", "bt_mrv_fc"):
-                    next_domains = forward_check(
+                    next_domains, checks, pruned = _forward_check_counted(
                         instance, assignment, domains, exam_id
                     )
+
+                    stats["constraint_checks"] += checks
+                    stats["pruned_values"] += pruned
+
+                    if trace_enabled:
+                        trace.append({
+                            "event": "forward_check",
+                            "exam": exam_id,
+                            "assignment": {
+                                key: value[:]
+                                for key, value in assignment.items()
+                            },
+                            "before": {
+                                key: [value[:] for value in values]
+                                for key, values in domains.items()
+                            },
+                            "after": None if next_domains is None else {
+                                key: [value[:] for value in values]
+                                for key, values in next_domains.items()
+                            }
+                        })
 
                 if next_domains is not None:
                     result = backtrack(next_domains)
