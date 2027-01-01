@@ -179,10 +179,38 @@ def evaluate(instance, assignment):
 def evaluate_move(instance, state, exam, new_value, current_metrics):
     """Update all metrics by checking only the pairs that include exam.
 
-    current_metrics must describe state before the move. See support/API.md.
-    """
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع evaluate_move را در submission.py تکمیل کنید.')
+    old_value = state[exam]
+    old_pair_violations = 0
+    new_pair_violations = 0
+
+    for other_id in exam_ids:
+        if other_id == exam:
+            continue
+        other_value = state[other_id]
+        old_pair_violations += len(pair_conflicts(
+            instance, exam, old_value, other_id, other_value
+        ))
+        new_pair_violations += len(pair_conflicts(
+            instance, exam, new_value, other_id, other_value
+        ))
+
+    hard_violations = (
+        current_metrics["hard_violations"]
+        - old_pair_violations
+        + new_pair_violations
+    )
+    original_value = instance["original_schedule"][exam]
+    changed_exams = (
+        current_metrics["changed_exams"]
+        - int(old_value != original_value)
+        + int(new_value != original_value)
+    )
+    n = len(exam_ids)
+    return {
+        "hard_violations": hard_violations,
+        "changed_exams": changed_exams,
+        "cost": (n + 1) * hard_violations + changed_exams
+    }
 
 def _select_mrv_counted(instance, assignment, domains):
     selected_exam = None
