@@ -1,8 +1,8 @@
 {
   "term": "پاییز ۱۴۰۵",
   "quick": false,
-  "bonus": false,
-  "run_count": 167,
+  "bonus": true,
+  "run_count": 173,
   "settings": {
     "max_nodes": 100000,
     "max_evaluations": 3000,
@@ -38,7 +38,7 @@
     "06_empty_domain.json": "6dab3a9d2d2bb07033bda829160c345c542019948dd8b8269a3548bc29f42ecb",
     "07_swap_trap.json": "d36aee6b331512ce15e52f52179ed98e3d3559306f5fb839c09647a88f16078a"
   },
-  "submission_sha256": "d6720f27225ef511a0945983c3cd49007d23e04eea9ae02dff38447348354f04",
+  "submission_sha256": "41166af935e3f7cffd5da2be1ffa181e6686e764ab49ca4de8e7ce21226ae39c",
   "frozen_starts_sha256": "8286384f0f1b5b8435b2188744cdc6ee9c2f61629cfafbebd13cbd277a84c3f3",
   "note": "زمان اجرا به رایانه بستگی دارد. کیفیت برنامه‌ی امتحانات و درستی الگوریتم نیز در ارزیابی بررسی می‌شوند."
 }

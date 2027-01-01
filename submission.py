@@ -682,189 +682,229 @@ def solve(instance, method, config=None):
     if method in ("hill_climbing", "simulated_annealing"):
         return _solve_local(instance, method, config)
 
-    if method not in ("bt", "bt_mrv", "bt_fc", "bt_mrv_fc"):
+    if method not in (
+        "bt", "bt_mrv", "bt_fc", "bt_mrv_fc", "bt_mrv_fc_ac3"
+    ):
         raise ValueError("Unknown solving method.")
 
-    if method in ("bt", "bt_mrv", "bt_fc", "bt_mrv_fc"):
-        if config is None:
-            config = {}
+    max_nodes = config.get("max_nodes", 100000)
+    trace_enabled = config.get("trace", False)
 
-        max_nodes = config.get("max_nodes", 100000)
-        trace_enabled = config.get("trace", False)
+    if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or max_nodes <= 0:
+        raise ValueError("max_nodes must be a positive integer.")
 
-        if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or max_nodes <= 0:
-            raise ValueError("max_nodes must be a positive integer.")
+    exams = instance["exams"]
+    exam_ids = [exam["id"] for exam in exams]
 
-        exams = instance["exams"]
-        exam_ids = [exam["id"] for exam in exams]
+    domains = build_domains(instance)
 
-        domains = build_domains(instance)
+    assignment = {}
+    trace = []
 
-        assignment = {}
-        trace = []
+    stats = {
+        "nodes": 0,
+        "backtracks": 0,
+        "constraint_checks": 0,
+        "pruned_values": 0,
+        "objective_evaluations": 0,
+        "accepted_moves": 0,
+        "accepted_worse": 0,
+        "iterations": 0,
+        "ac3_pruned_values": 0
+    }
 
-        stats = {
-            "nodes": 0,
-            "backtracks": 0,
-            "constraint_checks": 0,
-            "pruned_values": 0,
-            "objective_evaluations": 0,
-            "accepted_moves": 0,
-            "accepted_worse": 0,
-            "iterations": 0,
-            "ac3_pruned_values": 0
-        }
-
-        for exam_id in exam_ids:
-            if not domains[exam_id]:
-                return {
-                    "status": "UNSAT",
-                    "assignment": None,
-                    "reason": "empty_domain",
-                    "metrics": None,
-                    "stats": stats,
-                    "trace": trace
-                }
-
-        stopped = False
-
-        def backtrack(domains):
-            nonlocal stopped
-            stats["nodes"] += 1
-
-            if len(assignment) == len(exam_ids):
-                return {
-                    exam_id: value[:]
-                    for exam_id, value in assignment.items()
-                }
-
-            exam_id = None
-
-            if method in ("bt","bt_fc"):
-                for exam in exams:
-                    if exam["id"] not in assignment:
-                        exam_id = exam["id"]
-                        break
-            elif method == "bt_mrv" or method == "bt_mrv_fc":
-                exam_id, checks = _select_mrv_counted(instance, assignment, domains)
-                stats["constraint_checks"] += checks
-
-            if trace_enabled:
-                trace.append({
-                    "event": "select",
-                    "assignment": {
-                        key: value[:]
-                        for key, value in assignment.items()
-                    },
-                    "domains": {
-                        key: [value[:] for value in values]
-                        for key, values in domains.items()
-                    },
-                    "exam": exam_id
-                })
-
-            for value in domains[exam_id]:
-                compatible = True
-                for other_id, other_value in assignment.items():
-                    stats["constraint_checks"] += 1
-                    if pair_conflicts(
-                        instance,
-                        exam_id, value,
-                        other_id, other_value
-                    ):
-                        compatible = False
-                        break
-
-                if not compatible:
-                    continue
-
-                assignment[exam_id] = value[:]
-
-                if trace_enabled:
-                    trace.append({
-                        "event": "assign",
-                        "exam": exam_id,
-                        "value": value[:]
-                    })
-
-                next_domains = domains
-
-                if method in ("bt_fc", "bt_mrv_fc"):
-                    next_domains, checks, pruned = _forward_check_counted(
-                        instance, assignment, domains, exam_id
-                    )
-
-                    stats["constraint_checks"] += checks
-                    stats["pruned_values"] += pruned
-
-                    if trace_enabled:
-                        trace.append({
-                            "event": "forward_check",
-                            "exam": exam_id,
-                            "assignment": {
-                                key: value[:]
-                                for key, value in assignment.items()
-                            },
-                            "before": {
-                                key: [value[:] for value in values]
-                                for key, values in domains.items()
-                            },
-                            "after": None if next_domains is None else {
-                                key: [value[:] for value in values]
-                                for key, values in next_domains.items()
-                            }
-                        })
-
-                if next_domains is not None:
-                    if stats["nodes"] >= max_nodes:
-                        stopped = True
-                    else:
-                        result = backtrack(next_domains)
-                        if result is not None:
-                            return result
-                        
-                del assignment[exam_id]
-
-                if trace_enabled:
-                    trace.append({
-                        "event": "undo",
-                        "exam": exam_id
-                    })
-
-                if stopped:
-                    return None
-
-            stats["backtracks"] += 1
-            return None
-
-        result = backtrack(domains)
-
-        if result is not None:
+    for exam_id in exam_ids:
+        if not domains[exam_id]:
             return {
-                "status": "SOLVED",
-                "assignment": result,
-                "reason": "feasible",
-                "metrics": evaluate(instance, result),
+                "status": "UNSAT",
+                "assignment": None,
+                "reason": "empty_domain",
+                "metrics": None,
                 "stats": stats,
                 "trace": trace
             }
 
-        if stopped:
-            status = "STOPPED"
-            reason = "node_budget"
-        else:
-            status = "UNSAT"
-            reason = "exhausted"
+    if method == "bt_mrv_fc_ac3":
+        before_ac3 = {
+            exam_id: [value[:] for value in values]
+            for exam_id, values in domains.items()
+        }
 
+        filtered_domains = ac3(instance, domains)
+
+        if trace_enabled:
+            trace.append({
+                "event": "ac3",
+                "before": before_ac3,
+                "after": None if filtered_domains is None else {
+                    exam_id: [value[:] for value in values]
+                    for exam_id, values in filtered_domains.items()
+                }
+            })
+
+        if filtered_domains is None:
+            return {
+                "status": "UNSAT",
+                "assignment": None,
+                "reason": "ac3_inconsistent",
+                "metrics": None,
+                "stats": stats,
+                "trace": trace
+            }
+
+        stats["ac3_pruned_values"] = sum(
+            len(before_ac3[exam_id]) -
+            len(filtered_domains[exam_id])
+            for exam_id in exam_ids
+        )
+
+        domains = filtered_domains
+
+    stopped = False
+
+    def backtrack(domains):
+        nonlocal stopped
+
+        stats["nodes"] += 1
+
+        if len(assignment) == len(exam_ids):
+            return {
+                exam_id: value[:]
+                for exam_id, value in assignment.items()
+            }
+
+        exam_id = None
+
+        if method in ("bt", "bt_fc"):
+            for exam in exams:
+                if exam["id"] not in assignment:
+                    exam_id = exam["id"]
+                    break
+
+        elif method in ("bt_mrv", "bt_mrv_fc", "bt_mrv_fc_ac3"):
+            exam_id, checks = _select_mrv_counted(
+                instance, assignment, domains
+            )
+            stats["constraint_checks"] += checks
+
+        if trace_enabled:
+            trace.append({
+                "event": "select",
+                "assignment": {
+                    key: value[:]
+                    for key, value in assignment.items()
+                },
+                "domains": {
+                    key: [value[:] for value in values]
+                    for key, values in domains.items()
+                },
+                "exam": exam_id
+            })
+
+        for value in domains[exam_id]:
+            compatible = True
+
+            for other_id, other_value in assignment.items():
+                stats["constraint_checks"] += 1
+
+                if pair_conflicts(
+                    instance,
+                    exam_id, value,
+                    other_id, other_value
+                ):
+                    compatible = False
+                    break
+
+            if not compatible:
+                continue
+
+            assignment[exam_id] = value[:]
+
+            if trace_enabled:
+                trace.append({
+                    "event": "assign",
+                    "exam": exam_id,
+                    "value": value[:]
+                })
+
+            next_domains = domains
+
+            if method in ("bt_fc", "bt_mrv_fc", "bt_mrv_fc_ac3"):
+                next_domains, checks, pruned = _forward_check_counted(
+                    instance, assignment, domains, exam_id
+                )
+
+                stats["constraint_checks"] += checks
+                stats["pruned_values"] += pruned
+
+                if trace_enabled:
+                    trace.append({
+                        "event": "forward_check",
+                        "exam": exam_id,
+                        "assignment": {
+                            key: value[:]
+                            for key, value in assignment.items()
+                        },
+                        "before": {
+                            key: [value[:] for value in values]
+                            for key, values in domains.items()
+                        },
+                        "after": None if next_domains is None else {
+                            key: [value[:] for value in values]
+                            for key, values in next_domains.items()
+                        }
+                    })
+
+            if next_domains is not None:
+                if stats["nodes"] >= max_nodes:
+                    stopped = True
+                else:
+                    result = backtrack(next_domains)
+
+                    if result is not None:
+                        return result
+
+            del assignment[exam_id]
+
+            if trace_enabled:
+                trace.append({
+                    "event": "undo",
+                    "exam": exam_id
+                })
+
+            if stopped:
+                return None
+
+        stats["backtracks"] += 1
+        return None
+
+    result = backtrack(domains)
+
+    if result is not None:
         return {
-            "status": status,
-            "assignment": None,
-            "reason": reason,
-            "metrics": None,
+            "status": "SOLVED",
+            "assignment": result,
+            "reason": "feasible",
+            "metrics": evaluate(instance, result),
             "stats": stats,
             "trace": trace
         }
 
+    if stopped:
+        status = "STOPPED"
+        reason = "node_budget"
+    else:
+        status = "UNSAT"
+        reason = "exhausted"
+
+    return {
+        "status": status,
+        "assignment": None,
+        "reason": reason,
+        "metrics": None,
+        "stats": stats,
+        "trace": trace
+    }
 
 def ac3(instance, domains):
     new_domains = {
