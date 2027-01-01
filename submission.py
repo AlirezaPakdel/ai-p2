@@ -352,21 +352,20 @@ def hill_step(instance, state):
 
 def choose_neighbor(instance, state, rng):
     domains = build_domains(instance)
-    total = 0
-    for exam in instance["exams"]:
-        exam_id = exam["id"]
-        total += sum(
-            1 for value in domains[exam_id]
-            if value != state[exam_id]
-        )
+    total = _neighbor_count(instance, domains)
+
     if total == 0:
         return None
+
     selected = rng.randrange(total)
+
     for exam in instance["exams"]:
         exam_id = exam["id"]
+
         for value in domains[exam_id]:
             if value == state[exam_id]:
                 continue
+
             if selected == 0:
                 neighbor = {
                     key: item[:]
@@ -374,10 +373,10 @@ def choose_neighbor(instance, state, rng):
                 }
                 neighbor[exam_id] = value[:]
                 return neighbor
+
             selected -= 1
 
     raise RuntimeError("Neighbor index is out of range.")
-
 
 def accept_move(delta, temperature, u):
     if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
