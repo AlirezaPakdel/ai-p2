@@ -391,6 +391,286 @@ def accept_move(delta, temperature, u):
         return True
     return u < math.exp(-delta / temperature)
 
+def _copy_state(state):
+    return {
+        key: value[:]
+        for key, value in state.items()
+    }
+
+
+def _solve_local(instance, method, config):
+    if method not in ("hill_climbing", "simulated_annealing"):
+        raise ValueError("Unknown local search method.")
+
+    stats = {
+        "nodes": 0,
+        "backtracks": 0,
+        "constraint_checks": 0,
+        "pruned_values": 0,
+        "objective_evaluations": 0,
+        "accepted_moves": 0,
+        "accepted_worse": 0,
+        "iterations": 0,
+        "ac3_pruned_values": 0
+    }
+
+    trace = []
+    exams = instance["exams"]
+    exam_ids = [exam["id"] for exam in exams]
+    domains = build_domains(instance)
+
+    for exam_id in exam_ids:
+        if not domains[exam_id]:
+            return {
+                "status": "UNSAT",
+                "assignment": None,
+                "reason": "empty_domain",
+                "metrics": None,
+                "stats": stats,
+                "trace": trace
+            }
+
+    max_evaluations = config.get("max_evaluations", 10000)
+
+    if (isinstance(max_evaluations, bool)
+            or not isinstance(max_evaluations, int)
+            or max_evaluations <= 0):
+        raise ValueError("max_evaluations must be a positive integer.")
+
+    seed = config.get("seed", 0)
+
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer.")
+
+    rng = random.Random(seed)
+
+    initial_assignment = config.get("initial_assignment")
+
+    if initial_assignment is None:
+        state = {
+            exam_id: rng.choice(domains[exam_id])[:]
+            for exam_id in exam_ids
+        }
+    else:
+        if (not isinstance(initial_assignment, dict)
+                or set(initial_assignment) != set(exam_ids)):
+            raise ValueError("initial_assignment must contain all exams.")
+
+        state = _copy_state(initial_assignment)
+
+        for exam_id in exam_ids:
+            value = state[exam_id]
+
+            if not isinstance(value, list) or len(value) != 2:
+                raise ValueError("Invalid initial assignment value.")
+
+            start_slot, room_id = value
+
+            if isinstance(start_slot, bool) or not isinstance(start_slot, int):
+                raise ValueError("Start slot must be an integer.")
+
+            if not isinstance(room_id, str) or value not in domains[exam_id]:
+                raise ValueError("Initial assignment value is not in the domain.")
+
+    current_metrics = evaluate(instance, state)
+    stats["objective_evaluations"] = 1
+
+    trace_enabled = config.get("trace", False)
+
+    if trace_enabled:
+        trace.append({
+            "event": "initial",
+            "state": _copy_state(state),
+            "metrics": dict(current_metrics),
+            "evaluations": 1
+        })
+
+    best_state = _copy_state(state)
+    best_metrics = dict(current_metrics)
+
+    reason = None
+
+    if best_metrics["cost"] == 0:
+        reason = "zero_cost"
+
+    if method == "hill_climbing":
+        while reason is None:
+            remaining = _neighbor_count(instance, domains)
+
+            if remaining == 0:
+                reason = "no_neighbors"
+                break
+
+            if max_evaluations - stats["objective_evaluations"] < remaining:
+                reason = "evaluation_budget"
+                break
+
+            before = _copy_state(state)
+
+            candidate, candidate_metrics = _best_neighbor(
+                instance,
+                state,
+                current_metrics,
+                domains
+            )
+
+            stats["objective_evaluations"] += remaining
+            stats["iterations"] += 1
+
+            accepted = (
+                candidate is not None
+                and candidate_metrics["cost"] < current_metrics["cost"]
+            )
+
+            if trace_enabled:
+                trace.append({
+                    "event": "hill_step",
+                    "before": before,
+                    "candidate": (
+                        None if candidate is None
+                        else _copy_state(candidate)
+                    ),
+                    "accepted": accepted,
+                    "evaluations": stats["objective_evaluations"]
+                })
+
+            if not accepted:
+                reason = "local_optimum"
+                break
+
+            state = candidate
+            current_metrics = candidate_metrics
+            stats["accepted_moves"] += 1
+
+            if current_metrics["cost"] < best_metrics["cost"]:
+                best_state = _copy_state(state)
+                best_metrics = dict(current_metrics)
+
+            if best_metrics["cost"] == 0:
+                reason = "zero_cost"
+
+    else:
+        temperature = config.get("temperature", len(exams) + 1)
+        alpha = config.get("alpha", 0.995)
+        min_temperature = config.get("min_temperature", 0.000001)
+
+        if (isinstance(temperature, bool)
+                or not isinstance(temperature, (int, float))
+                or not math.isfinite(temperature)
+                or temperature <= 0):
+            raise ValueError("temperature must be positive and finite.")
+
+        if (isinstance(alpha, bool)
+                or not isinstance(alpha, (int, float))
+                or not math.isfinite(alpha)
+                or not 0 < alpha < 1):
+            raise ValueError("alpha must be between zero and one.")
+
+        if (isinstance(min_temperature, bool)
+                or not isinstance(min_temperature, (int, float))
+                or not math.isfinite(min_temperature)
+                or min_temperature <= 0
+                or min_temperature >= temperature):
+            raise ValueError("min_temperature must be positive and below temperature.")
+
+        step = 0
+
+        while reason is None:
+            current_temperature = temperature * (alpha ** step)
+
+            if current_temperature < min_temperature:
+                reason = "temperature"
+                break
+
+            if _neighbor_count(instance, domains) == 0:
+                reason = "no_neighbors"
+                break
+
+            if stats["objective_evaluations"] >= max_evaluations:
+                reason = "evaluation_budget"
+                break
+
+            before = _copy_state(state)
+            candidate = choose_neighbor(instance, state, rng)
+
+            if candidate is None:
+                reason = "no_neighbors"
+                break
+
+            u = rng.random()
+
+            changed_exam = next(
+                exam_id
+                for exam_id in exam_ids
+                if candidate[exam_id] != state[exam_id]
+            )
+
+            candidate_metrics = evaluate_move(
+                instance,
+                state,
+                changed_exam,
+                candidate[changed_exam],
+                current_metrics
+            )
+
+            stats["objective_evaluations"] += 1
+            stats["iterations"] += 1
+
+            delta = candidate_metrics["cost"] - current_metrics["cost"]
+
+            accepted = accept_move(
+                delta,
+                current_temperature,
+                u
+            )
+
+            if candidate_metrics["cost"] < best_metrics["cost"]:
+                best_state = _copy_state(candidate)
+                best_metrics = dict(candidate_metrics)
+
+            if accepted:
+                state = candidate
+                current_metrics = candidate_metrics
+                stats["accepted_moves"] += 1
+
+                if delta > 0:
+                    stats["accepted_worse"] += 1
+
+            if trace_enabled:
+                trace.append({
+                    "event": "proposal",
+                    "step": step,
+                    "before": before,
+                    "candidate": _copy_state(candidate),
+                    "delta": delta,
+                    "temperature": current_temperature,
+                    "u": u,
+                    "accepted": accepted,
+                    "evaluations": stats["objective_evaluations"]
+                })
+
+            step += 1
+
+            if best_metrics["cost"] == 0:
+                reason = "zero_cost"
+
+    if reason is None:
+        reason = "evaluation_budget"
+
+    if best_metrics["hard_violations"] == 0:
+        status = "SOLVED"
+    else:
+        status = "STOPPED"
+
+    return {
+        "status": status,
+        "assignment": _copy_state(best_state),
+        "reason": reason,
+        "metrics": dict(best_metrics),
+        "stats": stats,
+        "trace": trace
+    }
+
 
 def solve(instance, method, config=None):
     if method in ("bt", "bt_mrv", "bt_fc", "bt_mrv_fc"):
