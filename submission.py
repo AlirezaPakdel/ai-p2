@@ -673,6 +673,18 @@ def _solve_local(instance, method, config):
 
 
 def solve(instance, method, config=None):
+    if config is None:
+        config = {}
+
+    if not isinstance(config, dict):
+        raise ValueError("config must be a dictionary.")
+
+    if method in ("hill_climbing", "simulated_annealing"):
+        return _solve_local(instance, method, config)
+
+    if method not in ("bt", "bt_mrv", "bt_fc", "bt_mrv_fc"):
+        raise ValueError("Unknown solving method.")
+    
     if method in ("bt", "bt_mrv", "bt_fc", "bt_mrv_fc"):
         if config is None:
             config = {}
