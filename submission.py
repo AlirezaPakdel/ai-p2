@@ -684,7 +684,7 @@ def solve(instance, method, config=None):
 
     if method not in ("bt", "bt_mrv", "bt_fc", "bt_mrv_fc"):
         raise ValueError("Unknown solving method.")
-    
+
     if method in ("bt", "bt_mrv", "bt_fc", "bt_mrv_fc"):
         if config is None:
             config = {}
@@ -910,10 +910,142 @@ def ac3(instance, domains):
 
     return new_domains
 def repair_sequence(instance, closure_batches, config=None):
-    """Repair the initial closure and then each additional batch in order.
 
-    Call solve for each stage. Use the last successful timetable as the
-    reference for counting changes in the next stage.
-    """
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع repair_sequence را در submission.py تکمیل کنید.')
+    if config is None:
+        config = {}
+
+    if not isinstance(config, dict):
+        raise ValueError("config must be a dictionary.")
+
+    if not isinstance(closure_batches, list):
+        raise ValueError("closure_batches must be a list.")
+
+    seed = config.get("seed", 0)
+
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer.")
+
+    base_instance = copy.deepcopy(instance)
+
+    original_announcement = _copy_state(base_instance["original_schedule"])
+    current_reference = _copy_state(original_announcement)
+
+    cumulative_closures = copy.deepcopy(base_instance["closures"])
+
+    completed_stages = 0
+    stages = []
+    overall_status = "SOLVED"
+
+    for index in range(len(closure_batches) + 1):
+
+        if index > 0:
+            batch = closure_batches[index - 1]
+
+            if not isinstance(batch, list):
+                raise ValueError("Each closure batch must be a list.")
+
+            cumulative_closures.extend(copy.deepcopy(batch))
+
+        stage_instance = copy.deepcopy(base_instance)
+
+        stage_instance["closures"] = copy.deepcopy(cumulative_closures)
+        stage_instance["original_schedule"] = _copy_state(current_reference)
+
+        before = _copy_state(current_reference)
+
+        stage_config = {
+            key: copy.deepcopy(value)
+            for key, value in config.items()
+            if key != "initial_assignment"
+        }
+
+        stage_config["seed"] = seed + index
+
+        baseline = solve(stage_instance, "bt_mrv_fc", stage_config)
+
+        stage_result = {
+            "index": index,
+            "before": before,
+            "closures": copy.deepcopy(cumulative_closures),
+            "baseline": baseline,
+            "hill_climbing": None,
+            "simulated_annealing": None,
+            "selected_method": None,
+            "assignment": None,
+            "metrics": None,
+            "status": baseline["status"]
+        }
+
+        if baseline["status"] != "SOLVED":
+            stages.append(stage_result)
+            overall_status = baseline["status"]
+            break
+
+        local_config = {
+            key: copy.deepcopy(value)
+            for key, value in stage_config.items()
+        }
+
+        local_config["initial_assignment"] = _copy_state(
+            baseline["assignment"]
+        )
+
+        hill = solve(stage_instance, "hill_climbing", local_config)
+
+        annealing = solve(
+            stage_instance,
+            "simulated_annealing",
+            local_config
+        )
+
+        stage_result["hill_climbing"] = hill
+        stage_result["simulated_annealing"] = annealing
+
+        candidates = [
+            ("bt_mrv_fc", baseline),
+            ("hill_climbing", hill),
+            ("simulated_annealing", annealing)
+        ]
+
+        solved_candidates = [
+            (name, result)
+            for name, result in candidates
+            if result["status"] == "SOLVED"
+        ]
+
+        if not solved_candidates:
+            stages.append(stage_result)
+            overall_status = "STOPPED"
+            break
+
+        selected_method, selected_result = min(
+            solved_candidates,
+            key=lambda item: item[1]["metrics"]["cost"]
+        )
+
+        stage_result["selected_method"] = selected_method
+
+        stage_result["assignment"] = _copy_state(
+            selected_result["assignment"]
+        )
+
+        stage_result["metrics"] = dict(
+            selected_result["metrics"]
+        )
+
+        stage_result["status"] = "SOLVED"
+
+        stages.append(stage_result)
+
+        completed_stages += 1
+
+        current_reference = _copy_state(
+            selected_result["assignment"]
+        )
+
+    return {
+        "status": overall_status,
+        "completed_stages": completed_stages,
+        "final_assignment": _copy_state(current_reference),
+        "stages": stages
+    }
