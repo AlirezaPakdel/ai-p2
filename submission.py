@@ -5,6 +5,7 @@ complete contract. Leave the instance and other input data unchanged.
 """
 from __future__ import annotations
 from collections import deque
+import math
 
 def build_domains(instance):
     domains = {}
