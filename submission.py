@@ -177,7 +177,22 @@ def evaluate(instance, assignment):
 
 
 def evaluate_move(instance, state, exam, new_value, current_metrics):
-    """Update all metrics by checking only the pairs that include exam.
+    exam_ids = [item["id"] for item in instance["exams"]]
+    if exam not in exam_ids:
+        raise ValueError("Unknown exam.")
+    if not isinstance(state, dict) or set(state) != set(exam_ids):
+        raise ValueError("State must contain all exams.")
+    if not isinstance(new_value, list) or len(new_value) != 2:
+        raise ValueError("Invalid assignment value.")
+    start_slot, room_id = new_value
+    if isinstance(start_slot, bool) or not isinstance(start_slot, int):
+        raise ValueError("Start slot must be an integer.")
+    if not isinstance(room_id, str):
+        raise ValueError("Room ID must be a string.")
+
+    domains = build_domains(instance)
+    if new_value not in domains[exam]:
+        raise ValueError("Assignment value is not in the domain.")
 
     old_value = state[exam]
     old_pair_violations = 0
