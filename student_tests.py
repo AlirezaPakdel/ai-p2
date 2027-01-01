@@ -63,7 +63,6 @@ def make_instance(b_allowed_slots):
 
 class TestCSPPersonalTests(unittest.TestCase):
 
-    # موضوع اول: بازیابی دامنه‌ها
 
     def test_forward_check_keeps_parent_domains_independent(self):
         instance = make_instance([1, 2])
@@ -132,7 +131,6 @@ class TestCSPPersonalTests(unittest.TestCase):
 
 class TestLocalSearchPersonalTests(unittest.TestCase):
 
-    # موضوع دوم: هزینه یک حرکت
 
     def test_evaluate_move_matches_full_evaluation(self):
         instance = make_instance([1, 2])
@@ -192,7 +190,6 @@ class TestLocalSearchPersonalTests(unittest.TestCase):
 
 class TestHillClimbingPersonalTests(unittest.TestCase):
 
-    # موضوع سوم: جست‌وجوی محلی
 
     def test_hill_step_returns_a_strict_improvement(self):
         instance = make_instance([1, 2])
@@ -235,7 +232,6 @@ class TestHillClimbingPersonalTests(unittest.TestCase):
 
 class TestRepairSequencePersonalTests(unittest.TestCase):
 
-    # موضوع چهارم: ترمیم پیاپی
 
     def test_repair_sequence_reuses_last_successful_timetable(self):
         root = Path(__file__).resolve().parent
