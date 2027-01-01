@@ -291,9 +291,13 @@ def forward_check(instance, assignment, domains, assigned_exam):
     return new_domains
 
 def hill_step(instance, state):
-    """Return the best strictly improving neighbor, or None if there is none."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع hill_step را در submission.py تکمیل کنید.')
+    current_metrics = evaluate(instance, state)
+    best_state, best_metrics = _best_neighbor(
+        instance, state, current_metrics, build_domains(instance)
+    )
+    if best_state is None or best_metrics["cost"] >= current_metrics["cost"]:
+        return None
+    return best_state
 
 
 def choose_neighbor(instance, state, rng):
