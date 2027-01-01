@@ -6,6 +6,8 @@ complete contract. Leave the instance and other input data unchanged.
 from __future__ import annotations
 from collections import deque
 import math
+import random
+import copy
 
 def build_domains(instance):
     domains = {}
@@ -349,9 +351,32 @@ def hill_step(instance, state):
 
 
 def choose_neighbor(instance, state, rng):
-    """Sample a neighbor uniformly, or return None when there are no neighbors."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع choose_neighbor را در submission.py تکمیل کنید.')
+    domains = build_domains(instance)
+    total = 0
+    for exam in instance["exams"]:
+        exam_id = exam["id"]
+        total += sum(
+            1 for value in domains[exam_id]
+            if value != state[exam_id]
+        )
+    if total == 0:
+        return None
+    selected = rng.randrange(total)
+    for exam in instance["exams"]:
+        exam_id = exam["id"]
+        for value in domains[exam_id]:
+            if value == state[exam_id]:
+                continue
+            if selected == 0:
+                neighbor = {
+                    key: item[:]
+                    for key, item in state.items()
+                }
+                neighbor[exam_id] = value[:]
+                return neighbor
+            selected -= 1
+
+    raise RuntimeError("Neighbor index is out of range.")
 
 
 def accept_move(delta, temperature, u):
