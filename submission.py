@@ -354,9 +354,17 @@ def choose_neighbor(instance, state, rng):
 
 
 def accept_move(delta, temperature, u):
-    """Return a bool. Use a positive, finite temperature and u in [0, 1)."""
-    # TODO: Implement this function.
-    raise NotImplementedError('تابع accept_move را در submission.py تکمیل کنید.')
+    if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
+            or not math.isfinite(temperature) or temperature <= 0):
+        raise ValueError("temperature must be positive and finite.")
+    if (isinstance(u, bool) or not isinstance(u, (int, float))
+            or not math.isfinite(u) or not 0 <= u < 1):
+        raise ValueError("u must be in [0, 1).")
+    if isinstance(delta, bool) or not isinstance(delta, (int, float)) or not math.isfinite(delta):
+        raise ValueError("delta must be finite and numeric.")
+    if delta <= 0:
+        return True
+    return u < math.exp(-delta / temperature)
 
 
 def solve(instance, method, config=None):
