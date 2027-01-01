@@ -290,6 +290,38 @@ def forward_check(instance, assignment, domains, assigned_exam):
     )
     return new_domains
 
+
+def _neighbor_count(instance, domains=None):
+    if domains is None:
+        domains = build_domains(instance)
+    return sum(len(domains[exam["id"]]) - 1 for exam in instance["exams"])
+
+
+def _best_neighbor(instance, state, current_metrics=None, domains=None):
+    if domains is None:
+        domains = build_domains(instance)
+    if current_metrics is None:
+        current_metrics = evaluate(instance, state)
+
+    best_state = None
+    best_metrics = None
+
+    for exam in instance["exams"]:
+        exam_id = exam["id"]
+        for value in domains[exam_id]:
+            if value == state[exam_id]:
+                continue
+            candidate_metrics = evaluate_move(
+                instance, state, exam_id, value, current_metrics
+            )
+            if best_metrics is None or candidate_metrics["cost"] < best_metrics["cost"]:
+                best_state = {key: item[:] for key, item in state.items()}
+                best_state[exam_id] = value[:]
+                best_metrics = candidate_metrics
+
+    return best_state, best_metrics
+
+
 def hill_step(instance, state):
     current_metrics = evaluate(instance, state)
     best_state, best_metrics = _best_neighbor(
